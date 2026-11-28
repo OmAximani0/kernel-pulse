@@ -27,9 +27,9 @@ TIMEOUT_REQ_FMT = "=II"
 TIMEOUT_REQ_SIZE = struct.calcsize(TIMEOUT_REQ_FMT)
 
 # struct kp_service_info: service_id, name[32], timeout_ms, monitor_mask, metric_threshold, state,
-#                         last_heartbeat_ms (Q), reg_time_ms (Q), heartbeat_count, incident_count,
-#                         last_metric, status_flags (H), reserved (H)
-SVC_INFO_FMT = "=I32sIIIIQQIIIHH"
+#                         [4x pad for uint64_t alignment], last_heartbeat_ms (Q), reg_time_ms (Q),
+#                         heartbeat_count, incident_count, last_metric, status_flags (H), reserved (H)
+SVC_INFO_FMT = "=I32sIIII4xQQIIIHH"
 SVC_INFO_SIZE = struct.calcsize(SVC_INFO_FMT)
 
 # struct kp_stats: registered, healthy, failed, degraded, heartbeats (Q), incidents (Q), emitted (Q), overflows (Q)
@@ -40,8 +40,8 @@ STATS_SIZE = struct.calcsize(STATS_FMT)
 BUFFER_FMT = "=IIIIQ"
 BUFFER_SIZE = struct.calcsize(BUFFER_FMT)
 
-# struct kp_event: event_id (Q), service_id, event_type, timestamp_ns (Q), metric_val, description[64]
-EVENT_FMT = "=QIIQI64s"
+# struct kp_event: event_id (Q), service_id, event_type, timestamp_ns (Q), metric_val, description[64], [4x pad]
+EVENT_FMT = "=QIIQI64s4x"
 EVENT_SIZE = struct.calcsize(EVENT_FMT)
 
 

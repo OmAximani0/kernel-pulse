@@ -67,8 +67,8 @@ cd /workspace
 The pre-configured Python virtual environment (`/home/vagrant/venv`) is automatically activated upon login.
 
 ### Accessing the Web Dashboard
-Guest port `8000` is forwarded exclusively to `127.0.0.1:8000` on the host:
-- Open in your browser: `http://localhost:8000`
+Guest port `8000` is forwarded to `127.0.0.1:8080` on the host:
+- Open in your browser: `http://localhost:8080` (or `http://localhost:8000` when running directly on a Linux host)
 
 ---
 

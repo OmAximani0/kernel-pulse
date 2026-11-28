@@ -5,10 +5,10 @@
 # Base Box: Ubuntu Noble 24.04 LTS (64-bit)
 
 Vagrant.configure("2") do |config|
-  config.vm.box = "ubuntu/noble64"
+  config.vm.box = "bento/ubuntu-24.04"
 
-  # Forward guest port 8000 (FastAPI / Dashboard) to host port 8000 (localhost only)
-  config.vm.network "forwarded_port", guest: 8000, host: 8000, host_ip: "127.0.0.1"
+  # Forward guest port 8000 (FastAPI / Dashboard) to host port 8080 (localhost only)
+  config.vm.network "forwarded_port", guest: 8000, host: 8080, host_ip: "127.0.0.1"
 
   # Mount project root to /workspace
   config.vm.synced_folder ".", "/workspace"

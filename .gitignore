@@ -16,6 +16,7 @@ Module.symvers
 *.out
 build/
 bin/
+userspace/cli/kp-cli
 
 # Python artifacts and virtual environment
 __pycache__/

@@ -20,7 +20,10 @@ apt-get install -y --no-install-recommends \
     kmod
 
 echo "==> [KernelPulse] Installing matching Linux kernel headers for $(uname -r)..."
-apt-get install -y --no-install-recommends "linux-headers-$(uname -r)"
+if ! apt-get install -y --no-install-recommends "linux-headers-$(uname -r)"; then
+    echo "Direct package linux-headers-$(uname -r) not found; installing linux-headers-generic..."
+    apt-get install -y --no-install-recommends linux-headers-generic linux-generic
+fi
 
 echo "==> [KernelPulse] Installing Python 3 and virtual environment packages..."
 apt-get install -y --no-install-recommends \
