@@ -10,6 +10,7 @@
 
 #include "include/kernelpulse_uapi.h"
 #include "kernelpulse_service.h"
+#include "kernelpulse_events.h"
 
 #define DRIVER_NAME "kernelpulse"
 #define CLASS_NAME  "kernelpulse"
@@ -33,8 +34,27 @@ static int kp_release(struct inode *inode, struct file *file)
 
 static ssize_t kp_read(struct file *file, char __user *buf, size_t count, loff_t *ppos)
 {
-    /* Event ring buffer read will be implemented in Stage 4 */
-    return 0;
+    struct kp_event ev;
+    int ret;
+
+    if (count < sizeof(struct kp_event))
+        return -EINVAL;
+
+    while ((ret = kp_events_pop(&ev)) == -EAGAIN) {
+        if (file->f_flags & O_NONBLOCK)
+            return -EAGAIN;
+
+        if (wait_event_interruptible(*kp_events_get_wait_queue(), kp_events_has_events()))
+            return -ERESTARTSYS;
+    }
+
+    if (ret < 0)
+        return ret;
+
+    if (copy_to_user(buf, &ev, sizeof(ev)))
+        return -EFAULT;
+
+    return sizeof(ev);
 }
 
 static ssize_t kp_write(struct file *file, const char __user *buf, size_t count, loff_t *ppos)
@@ -142,10 +162,13 @@ static long kp_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 
     case KP_IOC_GET_BUFFER_INFO: {
         struct kp_buffer_info binfo;
-        memset(&binfo, 0, sizeof(binfo));
-        binfo.capacity = 256;
+        int ret = kp_events_get_buffer_info(&binfo);
+        if (ret < 0)
+            return ret;
+
         if (copy_to_user((void __user *)arg, &binfo, sizeof(binfo)))
             return -EFAULT;
+
         return 0;
     }
 
@@ -156,8 +179,16 @@ static long kp_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 
 static __poll_t kp_poll(struct file *file, poll_table *wait)
 {
-    /* Stage 4 will connect poll wait table to event wait queue */
-    return 0;
+    __poll_t mask = 0;
+
+    poll_wait(file, kp_events_get_wait_queue(), wait);
+
+    if (kp_events_has_events())
+        mask |= EPOLLIN | EPOLLRDNORM;
+
+    mask |= EPOLLOUT | EPOLLWRNORM;
+
+    return mask;
 }
 
 static const struct file_operations kp_fops = {
@@ -213,6 +244,13 @@ static int __init kernelpulse_init(void)
         goto fail_device;
     }
 
+    /* Initialize event ring buffer subsystem */
+    ret = kp_events_init();
+    if (ret < 0) {
+        pr_err("kernelpulse: failed to init event subsystem (ret=%d)\n", ret);
+        goto fail_events;
+    }
+
     /* Initialize service registry and timer workqueue engine */
     ret = kp_service_init();
     if (ret < 0) {
@@ -226,6 +264,8 @@ static int __init kernelpulse_init(void)
     return 0;
 
 fail_service:
+    kp_events_cleanup();
+fail_events:
     device_destroy(kp_class, kp_dev_num);
 fail_device:
     class_destroy(kp_class);
@@ -241,6 +281,7 @@ static void __exit kernelpulse_exit(void)
     pr_info("kernelpulse: cleaning up and unloading module\n");
 
     kp_service_cleanup();
+    kp_events_cleanup();
 
     if (kp_device)
         device_destroy(kp_class, kp_dev_num);
