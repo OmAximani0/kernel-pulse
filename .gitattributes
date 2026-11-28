@@ -1,0 +1,12 @@
+# Ensure consistent line endings across Windows and Linux hosts
+* text=auto
+
+# Enforce Unix LF line endings for shell scripts, C source/headers, Makefiles
+*.sh text eol=lf
+*.c text eol=lf
+*.h text eol=lf
+Makefile text eol=lf
+Vagrantfile text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.py text eol=lf

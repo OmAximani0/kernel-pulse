@@ -1,0 +1,48 @@
+# Kernel driver build artifacts
+*.o
+*.ko
+*.mod
+*.mod.c
+*.mod.o
+*.mod.cmd
+*.cmd
+.*.cmd
+modules.order
+Module.symvers
+.tmp_versions/
+*.ko.unsigned
+
+# Compiled binaries and object files
+*.out
+build/
+bin/
+
+# Python artifacts and virtual environment
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+ENV/
+.pytest_cache/
+*.egg-info/
+dist/
+
+# Node & Frontend
+node_modules/
+frontend/dist/
+frontend/node_modules/
+.npm/
+
+# Vagrant
+.vagrant/
+
+# System and IDE files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~
