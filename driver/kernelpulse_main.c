@@ -9,6 +9,7 @@
 #include <linux/poll.h>
 
 #include "include/kernelpulse_uapi.h"
+#include "kernelpulse_service.h"
 
 #define DRIVER_NAME "kernelpulse"
 #define CLASS_NAME  "kernelpulse"
@@ -20,31 +21,50 @@ static struct device *kp_device = NULL;
 
 static int kp_open(struct inode *inode, struct file *file)
 {
-    pr_info("kernelpulse: device opened by process %d (%s)\n",
-            current->pid, current->comm);
+    pr_debug("kernelpulse: opened by pid %d (%s)\n", current->pid, current->comm);
     return 0;
 }
 
 static int kp_release(struct inode *inode, struct file *file)
 {
-    pr_info("kernelpulse: device released by process %d (%s)\n",
-            current->pid, current->comm);
+    pr_debug("kernelpulse: released by pid %d (%s)\n", current->pid, current->comm);
     return 0;
 }
 
 static ssize_t kp_read(struct file *file, char __user *buf, size_t count, loff_t *ppos)
 {
-    /* Skeleton stub for Stage 2: 0 bytes (EOF/no events yet) */
+    /* Event ring buffer read will be implemented in Stage 4 */
     return 0;
 }
 
 static ssize_t kp_write(struct file *file, const char __user *buf, size_t count, loff_t *ppos)
 {
-    /* Skeleton stub for Stage 2: acknowledges heartbeat write */
-    if (count == sizeof(uint32_t) || count == sizeof(struct kp_heartbeat)) {
-        return (ssize_t)count;
+    struct kp_heartbeat hb;
+    int ret;
+
+    if (count == sizeof(uint32_t)) {
+        /* Backward-compatible heartbeat: 4-byte service_id */
+        uint32_t sid;
+        if (copy_from_user(&sid, buf, sizeof(sid)))
+            return -EFAULT;
+
+        hb.service_id = sid;
+        hb.status_flags = KP_STATUS_HEALTHY;
+        hb.reserved = 0;
+        hb.current_metric = 0;
+    } else if (count == sizeof(struct kp_heartbeat)) {
+        /* Modular extended heartbeat */
+        if (copy_from_user(&hb, buf, sizeof(hb)))
+            return -EFAULT;
+    } else {
+        return -EINVAL;
     }
-    return -EINVAL;
+
+    ret = kp_service_heartbeat(&hb);
+    if (ret < 0)
+        return ret;
+
+    return (ssize_t)count;
 }
 
 static long kp_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
@@ -52,15 +72,18 @@ static long kp_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
     switch (cmd) {
     case KP_IOC_REGISTER_SERVICE: {
         struct kp_register_req req;
+        int ret;
+
         if (copy_from_user(&req, (void __user *)arg, sizeof(req)))
             return -EFAULT;
 
-        /* Skeleton response */
-        req.assigned_service_id = 1;
+        ret = kp_service_register(&req);
+        if (ret < 0)
+            return ret;
+
         if (copy_to_user((void __user *)arg, &req, sizeof(req)))
             return -EFAULT;
 
-        pr_info("kernelpulse: [stub] register requested for '%s'\n", req.name);
         return 0;
     }
 
@@ -69,19 +92,20 @@ static long kp_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
         if (copy_from_user(&service_id, (void __user *)arg, sizeof(service_id)))
             return -EFAULT;
 
-        pr_info("kernelpulse: [stub] unregister requested for id %u\n", service_id);
-        return 0;
+        return kp_service_unregister(service_id);
     }
 
     case KP_IOC_GET_SERVICE: {
         struct kp_service_info info;
+        int ret;
+
         if (copy_from_user(&info, (void __user *)arg, sizeof(info)))
             return -EFAULT;
 
-        /* Skeleton stub */
-        info.state = KP_STATE_HEALTHY;
-        info.timeout_ms = 7000;
-        info.monitor_mask = KP_MON_HEARTBEAT;
+        ret = kp_service_get_info(info.service_id, &info);
+        if (ret < 0)
+            return ret;
+
         if (copy_to_user((void __user *)arg, &info, sizeof(info)))
             return -EFAULT;
 
@@ -93,9 +117,7 @@ static long kp_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
         if (copy_from_user(&req, (void __user *)arg, sizeof(req)))
             return -EFAULT;
 
-        pr_info("kernelpulse: [stub] set timeout %u ms for service %u\n",
-                req.timeout_ms, req.service_id);
-        return 0;
+        return kp_service_set_timeout(req.service_id, req.timeout_ms);
     }
 
     case KP_IOC_HEARTBEAT: {
@@ -103,14 +125,18 @@ static long kp_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
         if (copy_from_user(&hb, (void __user *)arg, sizeof(hb)))
             return -EFAULT;
 
-        return 0;
+        return kp_service_heartbeat(&hb);
     }
 
     case KP_IOC_GET_STATS: {
         struct kp_stats stats;
-        memset(&stats, 0, sizeof(stats));
+        int ret = kp_service_get_stats(&stats);
+        if (ret < 0)
+            return ret;
+
         if (copy_to_user((void __user *)arg, &stats, sizeof(stats)))
             return -EFAULT;
+
         return 0;
     }
 
@@ -124,14 +150,13 @@ static long kp_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
     }
 
     default:
-        pr_warn("kernelpulse: unrecognized ioctl command 0x%x\n", cmd);
         return -ENOTTY;
     }
 }
 
 static __poll_t kp_poll(struct file *file, poll_table *wait)
 {
-    /* Skeleton stub for Stage 2 */
+    /* Stage 4 will connect poll wait table to event wait queue */
     return 0;
 }
 
@@ -151,7 +176,7 @@ static int __init kernelpulse_init(void)
 
     pr_info("kernelpulse: initializing character device module\n");
 
-    /* Dynamically allocate character device numbers */
+    /* Allocate chrdev region */
     ret = alloc_chrdev_region(&kp_dev_num, 0, 1, DRIVER_NAME);
     if (ret < 0) {
         pr_err("kernelpulse: failed to allocate chrdev region (ret=%d)\n", ret);
@@ -188,11 +213,20 @@ static int __init kernelpulse_init(void)
         goto fail_device;
     }
 
+    /* Initialize service registry and timer workqueue engine */
+    ret = kp_service_init();
+    if (ret < 0) {
+        pr_err("kernelpulse: failed to init service engine (ret=%d)\n", ret);
+        goto fail_service;
+    }
+
     pr_info("kernelpulse: device created successfully at /dev/%s (major %d, minor %d)\n",
             DRIVER_NAME, MAJOR(kp_dev_num), MINOR(kp_dev_num));
 
     return 0;
 
+fail_service:
+    device_destroy(kp_class, kp_dev_num);
 fail_device:
     class_destroy(kp_class);
 fail_class:
@@ -205,6 +239,8 @@ fail_cdev:
 static void __exit kernelpulse_exit(void)
 {
     pr_info("kernelpulse: cleaning up and unloading module\n");
+
+    kp_service_cleanup();
 
     if (kp_device)
         device_destroy(kp_class, kp_dev_num);
